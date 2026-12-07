@@ -72,7 +72,9 @@ if (at !== undefined && !(at >= 0)) throw new Error("--at needs a time in second
 const out = (name) => path.join(root, "out", name);
 const safeName = (name) => { if (!/^[a-z0-9][a-z0-9-]*$/.test(name ?? "")) throw new Error("Demo name must contain lowercase letters, digits and dashes"); return name; };
 const load = (name) => existsSync(path.join(root, "screenplays", safeName(name), "video.json")) ? importedSettings(root, name) : loadScreenplay(path.join(root, "screenplays", name, "screenplay.yaml"), { actions, app, omakaseRoot });
-const refs = path.join(root, "themes", "refs"), luts = path.join(root, "out", "luts");
+// DEMO_THEME_REFS / DEMO_LUTS: another app build's references and maps (e.g. themes/refs-civil, out/luts-civil).
+const refs = process.env.DEMO_THEME_REFS ? path.resolve(root, process.env.DEMO_THEME_REFS) : path.join(root, "themes", "refs");
+const luts = process.env.DEMO_LUTS ? path.resolve(root, process.env.DEMO_LUTS) : path.join(root, "out", "luts");
 const hyperframes = (name, ...args) => hyperframesIn(path.join(out(name), "project"), ...args);
 const hyperframesIn = (cwd, ...args) => runHyperframes({ root, cwd, args });
 function one() {
@@ -120,8 +122,9 @@ async function perform(name, options) {
 }
 async function cut(name) {
   const play = await load(name);
-  const built = await buildProject({ root, omakaseRoot, name, music: play.music, sfx: play.sfx, film: play.film });
-  console.log(`${name}: cut to ${built.duration.toFixed(1)}s at ${built.fps} fps in ${built.pieces} piece(s), ${built.shots} shots, ${built.edits} edit(s) -> ${built.project}`);
+  const built = await buildProject({ root, omakaseRoot, name, music: play.music, sfx: play.sfx, film: play.film, refs, luts });
+  const extra = built.stage === "studio" ? `, studio stage${built.themeCues ? ` (${built.themeCues} theme cues)` : ""}` : "";
+  console.log(`${name}: cut to ${built.duration.toFixed(1)}s at ${built.fps} fps in ${built.pieces} piece(s), ${built.shots} shots, ${built.edits} edit(s)${extra} -> ${built.project}`);
   if (built.closest > built.sharp + 0.01) console.log(`  Note: the closest shot zooms ${built.closest.toFixed(2)}x, and this take is sharp to ${built.sharp.toFixed(2)}x. For crisp close-ups set "capture: { scale: 3 }" in the screenplay and record again.`);
 }
 async function record(name) {

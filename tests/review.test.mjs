@@ -92,5 +92,18 @@ test("review switches takes only when the saved edits still fit, and exports the
     let latest;
     for (let i = 0; i < 50; i++) { latest = await (await fetch(new URL("api/state", service.url))).json(); if (latest.job.state !== "running") break; await new Promise((resolve) => setTimeout(resolve, 20)); }
     assert.equal(latest.job.preset, "gif");
+    assert.equal(latest.job.state, "ready");
+    await writeFile(path.join(out, "demo-gif.gif"), "rendered fixture");
+    const save = { revision: next.revision, folder: dir, filename: "Demo for engineers" };
+    assert.equal((await post("api/save-export", { ...save, filename: "../escape.gif" })).status, 400);
+    assert.equal((await post("api/save-export", { ...save, revision: state.revision })).status, 409);
+    const saved = await post("api/save-export", save);
+    assert.equal(saved.status, 200);
+    const destination = path.join(dir, "Demo for engineers.gif");
+    assert.equal((await saved.json()).path, destination);
+    assert.equal(await readFile(destination, "utf8"), "rendered fixture");
+    await writeFile(path.join(out, "demo-gif.gif"), "another render");
+    assert.equal((await post("api/save-export", save)).status, 409);
+    assert.equal(await readFile(destination, "utf8"), "rendered fixture");
   } finally { await service.close(); await rm(root, { recursive: true, force: true }); }
 });

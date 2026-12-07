@@ -101,14 +101,66 @@ export async function loadScreenplay(file, { actions, app, omakaseRoot }) {
   const window = capture.window ?? [1280, 720];
   if (!Array.isArray(window) || window.length !== 2 || !window.every((n) => Number.isInteger(n) && n >= 640 && n <= 2560)) throw new Error(`${file}: capture.window must be [width, height] in pixels, each between 640 and 2560`);
   // The film, separate from the take: what goes around it and how the camera behaves.
-  const film = doc.film ?? {};
-  const FILM = { intro: ["logo", "none"], outro: ["fade", "none"], camera: ["auto", "still"] };
-  if (typeof film !== "object" || Array.isArray(film)) throw new Error(`${file}: film takes intro, outro, camera, slug and poster`);
-  for (const [key, value] of Object.entries(film)) {
-    if (FILM[key] && !FILM[key].includes(value)) throw new Error(`${file}: film.${key} must be ${FILM[key].join(" or ")}`);
-    if (key === "slug" && !/^[a-z0-9][a-z0-9-]*$/.test(String(value))) throw new Error(`${file}: film.slug names output files; use lowercase letters, digits and dashes`);
-    if (key === "poster" && !(typeof value === "number" && value >= 0)) throw new Error(`${file}: film.poster is the poster frame's time in seconds`);
-    if (!FILM[key] && !["slug", "poster"].includes(key)) throw new Error(`${file}: film has no "${key}". It takes intro, outro, camera, slug and poster`);
+  const rawFilm = doc.film ?? {};
+  const FILM = { intro: ["logo", "none"], outro: ["fade", "none"], camera: ["auto", "still"], stage: ["full", "studio"], mascot: ["none", "sushi"] };
+  const FILM_KEYS = new Set([...Object.keys(FILM), "slug", "poster", "fps", "music", "theme_drop"]);
+  if (typeof rawFilm !== "object" || Array.isArray(rawFilm)) throw new Error(`${file}: film takes ${[...FILM_KEYS].join(", ")}`);
+  const film = {};
+  const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
+  for (const [key, value] of Object.entries(rawFilm)) {
+    if (!FILM_KEYS.has(key)) throw new Error(`${file}: film has no "${key}". It takes ${[...FILM_KEYS].join(", ")}`);
+    if (FILM[key]) {
+      if (!FILM[key].includes(value)) throw new Error(`${file}: film.${key} must be ${FILM[key].join(" or ")}`);
+      film[key] = value;
+    } else if (key === "slug") {
+      if (!SLUG_RE.test(String(value))) throw new Error(`${file}: film.slug names output files; use lowercase letters, digits and dashes`);
+      film.slug = String(value);
+    } else if (key === "poster") {
+      if (!(typeof value === "number" && value >= 0)) throw new Error(`${file}: film.poster is the poster frame's time in seconds`);
+      film.poster = value;
+    } else if (key === "fps") {
+      if (![24, 25, 30, 50, 60].includes(value)) throw new Error(`${file}: film.fps must be 24, 25, 30, 50 or 60`);
+      film.fps = value;
+    } else if (key === "music") {
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${file}: film.music must be a mapping with "track" and optional timing keys`);
+      const MUSIC_KEYS = new Set(["track", "from", "to", "duration", "drop", "bpm", "offset", "silence_at", "end_click", "volume", "loudnorm"]);
+      for (const mk of Object.keys(value)) if (!MUSIC_KEYS.has(mk)) throw new Error(`${file}: film.music has no "${mk}". Known: ${[...MUSIC_KEYS].join(", ")}`);
+      if (typeof value.track !== "string" || !value.track.trim()) throw new Error(`${file}: film.music.track must be a non-empty file path`);
+      const m = { track: value.track.trim() };
+      if (value.from !== undefined) { m.from = seconds(value.from, `${file}: film.music.from`); if (m.from < 0) throw new Error(`${file}: film.music.from must be >= 0`); }
+      if (value.to !== undefined) { m.to = seconds(value.to, `${file}: film.music.to`); if (m.to <= (m.from ?? 0)) throw new Error(`${file}: film.music.to must be greater than film.music.from`); }
+      if (value.duration !== undefined) {
+        if (value.to !== undefined) throw new Error(`${file}: film.music cannot set both "to" and "duration"`);
+        m.duration = seconds(value.duration, `${file}: film.music.duration`);
+        if (!(m.duration > 0)) throw new Error(`${file}: film.music.duration must be > 0`);
+      }
+      if (value.drop !== undefined) { m.drop = seconds(value.drop, `${file}: film.music.drop`); if (m.drop < 0) throw new Error(`${file}: film.music.drop must be >= 0`); }
+      if (value.bpm !== undefined) { if (typeof value.bpm !== "number" || !Number.isFinite(value.bpm) || value.bpm <= 0 || value.bpm > 400) throw new Error(`${file}: film.music.bpm must be a number between 1 and 400`); m.bpm = value.bpm; }
+      if (value.offset !== undefined) m.offset = seconds(value.offset, `${file}: film.music.offset`);
+      if (value.silence_at !== undefined) { m.silence_at = seconds(value.silence_at, `${file}: film.music.silence_at`); if (m.silence_at < 0) throw new Error(`${file}: film.music.silence_at must be >= 0`); }
+      if (value.end_click !== undefined) {
+        if (typeof value.end_click === "boolean") m.end_click = value.end_click;
+        else { m.end_click = seconds(value.end_click, `${file}: film.music.end_click`); if (m.end_click < 0) throw new Error(`${file}: film.music.end_click must be >= 0`); }
+      }
+      if (value.volume !== undefined) { if (typeof value.volume !== "number" || !Number.isFinite(value.volume) || value.volume < 0 || value.volume > 1) throw new Error(`${file}: film.music.volume must be between 0 and 1`); m.volume = value.volume; }
+      if (value.loudnorm !== undefined) { if (typeof value.loudnorm !== "boolean") throw new Error(`${file}: film.music.loudnorm must be true or false`); m.loudnorm = value.loudnorm; }
+      film.music = m;
+    } else if (key === "theme_drop") {
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${file}: film.theme_drop must be a mapping`);
+      const TD_KEYS = new Set(["intro", "outro", "sequence", "cadence", "source"]);
+      for (const tk of Object.keys(value)) if (!TD_KEYS.has(tk)) throw new Error(`${file}: film.theme_drop has no "${tk}". Known: ${[...TD_KEYS].join(", ")}`);
+      const td = {};
+      if (value.intro !== undefined) { if (!SLUG_RE.test(String(value.intro))) throw new Error(`${file}: film.theme_drop.intro must be a theme slug`); td.intro = String(value.intro); }
+      if (value.outro !== undefined) { if (!SLUG_RE.test(String(value.outro))) throw new Error(`${file}: film.theme_drop.outro must be a theme slug`); td.outro = String(value.outro); }
+      if (value.sequence !== undefined) {
+        if (value.sequence === "all") td.sequence = "all";
+        else if (Array.isArray(value.sequence) && value.sequence.length && value.sequence.every((s) => SLUG_RE.test(String(s)))) td.sequence = value.sequence.map(String);
+        else throw new Error(`${file}: film.theme_drop.sequence must be "all" or a non-empty list of theme slugs`);
+      }
+      if (value.cadence !== undefined) { if (typeof value.cadence !== "number" || !Number.isFinite(value.cadence) || !(value.cadence > 0)) throw new Error(`${file}: film.theme_drop.cadence must be a positive number`); td.cadence = value.cadence; }
+      if (value.source !== undefined) { if (!["auto", "films", "luts"].includes(value.source)) throw new Error(`${file}: film.theme_drop.source must be auto, films or luts`); td.source = value.source; }
+      film.theme_drop = td;
+    }
   }
   if (capture.fps !== undefined && ![24, 25, 30, 50, 60].includes(capture.fps)) throw new Error(`${file}: capture.fps must be 24, 25, 30, 50 or 60`);
   if (capture.scale !== undefined && ![1, 1.5, 2, 3].includes(capture.scale)) throw new Error(`${file}: capture.scale must be 1, 1.5, 2 or 3`);

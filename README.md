@@ -104,7 +104,7 @@ TMPDIR="$PWD/out/tmp" node bin/demo.mjs produce website-tabs
 - Position captions, highlights and key callouts directly on the preview. Drag their rectangle to move it or its corner to resize it; arrow keys also move it. The actual caption/callout renders while paused. Zoom has a framing grid, centre X/Y fields, a zoom-in duration (default 0.8s) and motion curve, and previews its target immediately.
 - Changes preview and persist automatically; there is no Save or Discard step. The Undo icon reverses edits (continuous typing or dragging is grouped). Space plays/pauses, except while typing in a control. Title cards have their own duration field and pause the footage and original audio before resuming the same frame.
 - **Take** switches to any kept recording. A take whose spans no longer match the saved edits is refused, with the reason.
-- **Format** and **Export** render in the background and offer a download when ready.
+- **Format** and **Export** render in the background. When the export is ready, **Save as…** lets you set the folder and filename on the computer running Demo Factory. The default folder is `~/Videos/demos`. For another folder, enter its existing path. Existing files are protected, and you can omit the format extension. **Download** saves through your browser.
 
 Auto-apply writes `screenplays/<name>/edit.yaml`, the same file the agent edits. Each persisted revision keeps the previous file under `out/<name>/edit-history/`. Agent changes are picked up automatically when there is no unsaved preview; otherwise Reload resolves the conflict. The preview and the export share one film plan, so the overlays match. Preview playback uses browser decoding, so check the final file for frame-accurate delivery.
 

@@ -1,0 +1,112 @@
+{
+ "keys": [
+  {
+   "file": "key-01.wav",
+   "from": 36.147
+  },
+  {
+   "file": "key-02.wav",
+   "from": 11.603
+  },
+  {
+   "file": "key-03.wav",
+   "from": 29.101
+  },
+  {
+   "file": "key-04.wav",
+   "from": 35.367
+  },
+  {
+   "file": "key-05.wav",
+   "from": 8.913
+  },
+  {
+   "file": "key-06.wav",
+   "from": 3.571
+  },
+  {
+   "file": "key-07.wav",
+   "from": 35.678
+  },
+  {
+   "file": "key-08.wav",
+   "from": 25.366
+  },
+  {
+   "file": "key-09.wav",
+   "from": 32.551
+  },
+  {
+   "file": "key-10.wav",
+   "from": 38.418
+  }
+ ],
+ "space": [
+  {
+   "file": "space-1.wav",
+   "from": 5.05,
+   "pitch": 0.86
+  },
+  {
+   "file": "space-2.wav",
+   "from": 18.955,
+   "pitch": 0.86
+  }
+ ],
+ "enter": [
+  {
+   "file": "enter-1.wav",
+   "from": 32.215,
+   "pitch": 0.92
+  },
+  {
+   "file": "enter-2.wav",
+   "from": 11.147,
+   "pitch": 0.92
+  }
+ ],
+ "backspace": [
+  {
+   "file": "backspace-1.wav",
+   "from": 44.982,
+   "pitch": 0.96
+  }
+ ],
+ "press": [
+  {
+   "file": "click-press-1.wav",
+   "source": "Computer_mouse_single_click",
+   "from": 0.306
+  },
+  {
+   "file": "click-press-2.wav",
+   "source": "Computer_mouse_double_click",
+   "from": 0.225
+  },
+  {
+   "file": "click-press-3.wav",
+   "source": "Computer_mouse_double_click",
+   "from": 0.434
+  }
+ ],
+ "release": [
+  {
+   "file": "click-release-1.wav",
+   "source": "Computer_mouse_single_click",
+   "from": 0.396,
+   "after": 0.09
+  },
+  {
+   "file": "click-release-2.wav",
+   "source": "Computer_mouse_double_click",
+   "from": 0.346,
+   "after": 0.121
+  },
+  {
+   "file": "click-release-3.wav",
+   "source": "Computer_mouse_double_click",
+   "from": 0.552,
+   "after": 0.118
+  }
+ ]
+}

@@ -21,9 +21,22 @@
         ><label class="inline"
           >Format<select id="preset" title="Export format"></select></label
         ><button id="export" class="primary">Export</button
+        ><button id="save-export" hidden>Save as…</button
         ><a id="download" href="/download" hidden>Download ↓</a>
       </div>
     </header>
+    <dialog id="save-export-dialog" aria-labelledby="save-export-title">
+      <form id="save-export-form">
+        <h2 id="save-export-title">Save exported video</h2>
+        <label>Folder on this computer<input id="export-folder" type="text" required spellcheck="false" /></label>
+        <label>Filename<input id="export-filename" type="text" required spellcheck="false" /></label>
+        <p id="save-export-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button id="cancel-save-export" type="button">Cancel</button>
+          <button id="confirm-save-export" type="submit" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
     <main>
       <section class="screen" aria-label="Demo preview">
         <h1 id="title">Loading demo…</h1>

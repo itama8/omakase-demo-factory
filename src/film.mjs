@@ -63,7 +63,7 @@ function soundsOf(beats, { pieces, when }, logo) {
     if (!piece) continue;
     const t = round(logo + when(beat.t));
     if (kind === "key" && sounds.length && t - sounds.at(-1).t < 0.05) continue;
-    sounds.push({ t, kind });
+    sounds.push({ t, kind, ...(kind === "key" && beat.key ? { key: beat.key } : {}) });
   }
   return sounds;
 }
@@ -75,10 +75,24 @@ export function filmSize(window = { width: 1280, height: 720 }) {
 
 /**
  * How a screenplay asks to be filmed. `intro: none` drops the logo,
- * `outro: none` the closing fade, and `camera: still` holds the whole window.
+ * `outro: none` the closing fade, `camera: still` holds the whole window,
+ * and `stage: studio` renders the beat-synced studio stage.
  */
 export function filmOptions(film = {}) {
-  return { logo: film.intro === "none" ? 0 : 2.6, outro: film.outro !== "none", camera: film.camera ?? "auto" };
+  const stage = film.stage ?? "full";
+  const defaultIntro = stage === "studio" ? "none" : "logo";
+  const defaultOutro = stage === "studio" ? "none" : "fade";
+  return {
+    logo: (film.intro ?? defaultIntro) === "none" ? 0 : 2.6,
+    outro: (film.outro ?? defaultOutro) !== "none",
+    camera: film.camera ?? "auto",
+    ...(film.stage ? { stage: film.stage } : {}),
+    ...(film.mascot ? { mascot: film.mascot } : {}),
+    ...(film.fps ? { fps: film.fps } : {}),
+    ...(film.music ? { music: film.music } : {}),
+    ...(film.theme_drop ? { themeDrop: film.theme_drop } : {}),
+    ...(film.slug ? { slug: film.slug } : {}),
+  };
 }
 
 /**

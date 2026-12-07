@@ -117,15 +117,18 @@ export const kitActions = {
       if (phase !== "done") throw new Error(`Sushi's answer ended as "${phase}": ${await stage.app.evaluate(`${lastCard}.innerText.slice(0, 300)`)}`);
       if (cites === "pdf") await stage.until("the answer cites the PDF", `!!${lastCard}?.querySelector('.cm-sushi-pdf-citation-chip')`);
       if (answer) await stage.until("Sushi answer content", `${lastCard}?.textContent.includes(${q(answer)})`);
-      await stage.app.evaluate(`${lastCard}.scrollIntoView({ block: 'center' }), true`);
-      await stage.show("modal", ".cm-invocation-card:last-of-type");
+      // Glide to the card only if it is not already on screen: a jump reads as a cut.
+      await stage.app.evaluate(`(() => { document.querySelectorAll('[data-demo-card]').forEach(e => delete e.dataset.demoCard); ${lastCard}.dataset.demoCard = 'last'; return true; })()`);
+      await stage.reveal('[data-demo-card="last"]', { margin: 24 });
+      await stage.show("modal", '[data-demo-card="last"]');
     }
   },
   "card-action": {
     summary: "Merge, copy, or dismiss the last invocation card; optionally assert merged note text.",
     args: { value: text, reads: { type: "text" } },
     async run(stage, { value, reads }) {
-      await stage.app.evaluate(`(() => { document.querySelectorAll('[data-demo-target]').forEach(e => delete e.dataset.demoTarget); const e = ${lastCard}?.querySelector('[data-invocation-action=' + ${q(value)} + ']'); if (!e) throw new Error('card action not found'); e.dataset.demoTarget = 'action'; e.scrollIntoView({ block: 'center' }); return true; })()`);
+      await stage.app.evaluate(`(() => { document.querySelectorAll('[data-demo-target]').forEach(e => delete e.dataset.demoTarget); const e = ${lastCard}?.querySelector('[data-invocation-action=' + ${q(value)} + ']'); if (!e) throw new Error('card action not found'); e.dataset.demoTarget = 'action'; return true; })()`);
+      // The click reveals the button only if it is off screen, with a glide, so the merge reads as one continuous move.
       await stage.click('[data-demo-target="action"]');
       if (reads) await stage.app.until("card edit merged", async () => (await doc(stage)).includes(reads));
     }

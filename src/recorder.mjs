@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { pointScript, revealScript } from "./reveal.mjs";
 
 const MODIFIERS = {
   Ctrl: { key: "Control", code: "ControlLeft", vk: 17, bit: 2 },
@@ -23,6 +24,11 @@ const SHIFTED = { "~": "`", "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^
 const SYMBOLS = { "`": ["Backquote", 192], "-": ["Minus", 189], "=": ["Equal", 187], "[": ["BracketLeft", 219], "]": ["BracketRight", 221], "\\": ["Backslash", 220], ";": ["Semicolon", 186], "'": ["Quote", 222], ",": ["Comma", 188], ".": ["Period", 190], "/": ["Slash", 191], " ": ["Space", 32] };
 
 /** The physical key that produces `char`, and whether Shift is held. */
+/** The keys with a sound of their own: "space", "enter" or "backspace", else null. */
+export function soundOfKey(code) {
+  return { Space: "space", Enter: "enter", NumpadEnter: "enter", Backspace: "backspace", Delete: "backspace" }[code] ?? null;
+}
+
 export function keyFor(char) {
   if (char === "\n" || char === "Enter") return { key: "Enter", code: "Enter", vk: 13, shift: false, text: "\r" };
   if (char === "Space") return keyFor(" ");
@@ -333,7 +339,8 @@ export async function recordTake({ scenario, omakaseRoot, outDir, width = 1280, 
         }
         const key = keyFor(char);
         // One beat per key, for the sound of the keyboard. A check has no sound.
-        if (pace > 0 && clock !== null) stage.beat("key");
+        // The big keys sound different, so the beat says which one it was.
+        if (pace > 0 && clock !== null) stage.beat("key", soundOfKey(key.code) ? { key: soundOfKey(key.code) } : {});
         // With Shift held, a letter key reports its capital. Shortcuts match on it.
         if (held & 8 && /^[a-z]$/.test(key.key)) key.key = key.key.toUpperCase();
         if (key.shift && !(held & 8)) { await stage.down("Shift"); await rest(30); }
@@ -367,26 +374,48 @@ export async function recordTake({ scenario, omakaseRoot, outDir, width = 1280, 
        * The recording has no pointer, so the two beats are what the film draws
        * one from. Use this instead of `app.click` for any click the viewer should see.
        */
-      async click(selector, { button = "left", ctrl = false, shift = false, ...options } = {}) {
+      async click(selector, { button = "left", ctrl = false, shift = false, clickCount = 1, timeoutMs } = {}) {
         const frac = (at) => ({ x: Number((at.x / width).toFixed(4)), y: Number((at.y / height).toFixed(4)) });
-        // The app's own hit test scrolls the target into view and says where the click will land.
         // Before the camera rolls there is no pointer to draw.
         const filmed = pace > 0 && clock !== null;
-        if (filmed) { stage.beat("pointer", frac(await app.hitPoint(selector))); await rest(520); }
-        let point;
-        if (button === "left" && !ctrl && !shift) point = await app.click(selector, options);
-        else {
-          // A held modifier is pressed on the keyboard first, so the keystroke HUD shows it.
-          // Find the point first: a held modifier can re-render the target (a link previews under Ctrl).
-          point = await app.hitPoint(selector);
-          const mods = [...(ctrl ? ["Ctrl"] : []), ...(shift ? ["Shift"] : [])];
-          for (const mod of mods) { await stage.down(mod); await rest(140); }
-          for (const type of ["mousePressed", "mouseReleased"]) await app.send("Input.dispatchMouseEvent", { type, ...point, button, clickCount: 1, modifiers: held });
-          await rest(90);
-          for (const mod of mods.reverse()) await stage.up(mod);
-        }
-        if (filmed && point) stage.beat("click", { ...frac(point), button });
+        // Bring the target on screen the way a hand scrolls: only if needed, with a glide, never a jump.
+        await stage.reveal(selector);
+        if (filmed) { stage.beat("pointer", frac(await stage.point(selector, { timeoutMs }))); await rest(520); }
+        // Read the point again: the target may have settled while the pointer travelled.
+        const point = await stage.point(selector, { timeoutMs });
+        // A held modifier is pressed on the keyboard first, so the keystroke HUD shows it.
+        const mods = [...(ctrl ? ["Ctrl"] : []), ...(shift ? ["Shift"] : [])];
+        for (const mod of mods) { await stage.down(mod); await rest(140); }
+        for (const type of ["mousePressed", "mouseReleased"]) await app.send("Input.dispatchMouseEvent", { type, ...point, button, clickCount, modifiers: held });
+        if (mods.length) await rest(90);
+        for (const mod of mods.reverse()) await stage.up(mod);
+        if (filmed) stage.beat("click", { ...frac(point), button });
         await rest(180);
+      },
+      /**
+       * Scroll `selector` into view only if it is not comfortably on screen,
+       * with an eased glide in a take. Resolves to the distance scrolled, in px.
+       */
+      reveal: (selector, { margin } = {}) => app.evaluate(revealScript(selector, { margin, animate: pace > 0 && clock !== null })),
+      /**
+       * A point that really hits `selector`, without scrolling (the app's own
+       * hit test centres its target with an instant jump). Waits until two reads
+       * agree, so a click never lands on a covered or still-moving target.
+       */
+      async point(selector, { timeoutMs = 15_000 } = {}) {
+        const deadline = Date.now() + timeoutMs;
+        let previous = null, current = null;
+        for (;;) {
+          current = await app.evaluate(pointScript(selector));
+          if (current.state === "hit" && previous?.state === "hit" && current.x === previous.x && current.y === previous.y) return { x: current.x, y: current.y };
+          // Off screen after a reveal means the target lives somewhere a reveal cannot reach; let the app scroll it.
+          if (current.state === "off screen" || Date.now() >= deadline) {
+            if (current.state === "hit") return { x: current.x, y: current.y };
+            return app.hitPoint(selector, { timeoutMs: Math.max(1000, deadline - Date.now()) });
+          }
+          previous = current;
+          await delay(50);
+        }
       },
       /** A key combination such as "Ctrl+Shift+F", pressed the way a hand does: modifiers first. The camera goes to `watch`; pass null to leave it where it is. */
       async chord(combo, { label = combo, watch = "body > .keystroke-hud-card[popover]" } = {}) {

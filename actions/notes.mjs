@@ -136,7 +136,6 @@ export const noteActions = {
     async run(stage) {
       const chip = `() => ${CARD}?.querySelector('.cm-sushi-pdf-citation-chip')`;
       await stage.until("a PDF citation", `!!(${chip})()`);
-      await stage.app.evaluate(`(${chip})().scrollIntoView({ block: 'center' }), true`);
       const before = await stage.app.evaluate(`document.querySelector(${q(PDF_VIEWPORT)})?.scrollTop ?? null`);
       await stage.click(await mark(stage, "the citation", chip));
       await stage.until("the PDF jumps to the citation", `!!document.querySelector('#pdfViewerPages .pdf-region-flash') || Math.abs((document.querySelector(${q(PDF_VIEWPORT)})?.scrollTop ?? 0) - ${before ?? 0}) > 40`, { timeoutMs: 10_000 });

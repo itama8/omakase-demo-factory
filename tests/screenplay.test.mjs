@@ -70,7 +70,8 @@ test("the loader rejects what it cannot perform before the app starts", async ()
   await bad("capture: { window: [100, 100] }\nscenes:\n  - name: a\n    steps: [{ say: hi }]\n", /capture.window/);
   await bad("film: { intro: fireworks }\nscenes:\n  - name: a\n    steps: [{ say: hi }]\n", /film.intro must be logo or none/);
   await bad("film: { slug: Bad Name }\nscenes:\n  - name: a\n    steps: [{ say: hi }]\n", /film.slug/);
-  await bad("film: { music: on }\nscenes:\n  - name: a\n    steps: [{ say: hi }]\n", /film has no "music"/);
+  await bad("film: { music: on }\nscenes:\n  - name: a\n    steps: [{ say: hi }]\n", /film\.music must be a mapping/);
+  await bad("film: { fireworks: on }\nscenes:\n  - name: a\n    steps: [{ say: hi }]\n", /film has no "fireworks"/);
   await bad("tempo: fast\nscenes:\n  - name: a\n    steps: [{ say: hi }]\n", /unknown key "tempo"/);
 });
 

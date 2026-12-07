@@ -96,6 +96,9 @@ function buttons() {
   const busy = saving || state?.job?.state === "running";
   $("undo").disabled = !undo.length || busy || stale;
   $("export").disabled = dirty || busy || stale || !previewValid;
+  const exportReady = state?.job?.state === "ready" && state.job.current && !dirty && !stale;
+  $("save-export").hidden = !exportReady;
+  $("download").hidden = !exportReady;
   $("take").disabled = dirty || busy || stale;
   $("add-edit").disabled = !state || state?.job?.state === "running" || stale;
   $("export").title = dirty ? "Applying edits…" : "";
@@ -1235,6 +1238,7 @@ function scrubBy(delta) {
 const FIELDS =
   'textarea, select, input:not([type=range]):not([type=checkbox]), [contenteditable="true"]';
 function onKeyDown(e) {
+  if ($("save-export-dialog").open) return;
   const target = e.target instanceof Element ? e.target : null;
   const inField = target?.closest(FIELDS);
   if (inField) {
@@ -1556,7 +1560,6 @@ function display(data, reloadFilm = false) {
 }
 function job(value) {
   if (state) state.job = value;
-  $("download").hidden = !(value?.state === "ready" && value.current && !dirty);
   $("log").textContent = value?.log || "No export running.";
   if (value?.state === "running") status(`Exporting ${value.preset ?? ""}…`);
   else if (value?.state === "failed")
@@ -1861,6 +1864,46 @@ $("export").onclick = async () => {
     );
   } catch (error) {
     editStatus(error.message, true);
+  }
+};
+const exportDialog = $("save-export-dialog");
+let exportToSave, lastExportFolder;
+$("save-export").onclick = () => {
+  exportToSave = { revision: state.revision, filename: state.job.filename };
+  $("export-folder").value = lastExportFolder ?? state.exportFolder;
+  $("export-filename").value = exportToSave.filename;
+  $("save-export-error").hidden = true;
+  exportDialog.showModal();
+  $("export-filename").select();
+};
+$("cancel-save-export").onclick = () => exportDialog.close();
+exportDialog.oncancel = (event) => {
+  if ($("confirm-save-export").disabled) event.preventDefault();
+};
+$("save-export-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const submit = $("confirm-save-export"), cancel = $("cancel-save-export");
+  if (submit.disabled) return;
+  submit.disabled = cancel.disabled = true;
+  $("save-export-error").hidden = true;
+  try {
+    if ($("save-export").hidden || state.job.filename !== exportToSave.filename) {
+      throw new Error("Open Save as again for the current export.");
+    }
+    const folder = $("export-folder").value;
+    const saved = await post("/api/save-export", {
+      revision: exportToSave.revision,
+      folder,
+      filename: $("export-filename").value,
+    });
+    lastExportFolder = folder;
+    exportDialog.close();
+    status(`Saved to ${saved.path}`);
+  } catch (error) {
+    $("save-export-error").textContent = error.message;
+    $("save-export-error").hidden = false;
+  } finally {
+    submit.disabled = cancel.disabled = false;
   }
 };
 $("take").onchange = async () => {

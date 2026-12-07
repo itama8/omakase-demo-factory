@@ -1,8 +1,9 @@
 import http from "node:http";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, writeFile, rename, realpath, stat } from "node:fs/promises";
+import { copyFile, link, mkdir, mkdtemp, readFile, rm, writeFile, rename, realpath, stat } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
+import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, parseDocument } from "yaml";
@@ -24,6 +25,8 @@ export async function serveReview({ root, name, title = name.replaceAll('-', ' '
   if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error("Demo name must contain lowercase letters, digits and dashes");
   const out = path.join(root, "out", name), file = path.join(root, "screenplays", name, "edit.yaml");
   let busy = false, job = { state: "idle", log: "" }, child;
+  const exportFolder = path.join(homedir(), "Videos", "demos");
+  const renderedFile = () => exportFile(out, name, job.preset ?? "1080p");
   const scrub = scrubCopy(out);
   const readState = async () => {
     const [source, takeText] = await Promise.all([readFile(file, "utf8").catch(missing), readFile(path.join(out, "take.json"), "utf8")]);
@@ -32,7 +35,7 @@ export async function serveReview({ root, name, title = name.replaceAll('-', ' '
     const editable = editableDocument(take, document, shape);
     const revision = hash(source + takeText);
     scrub.refresh();
-    return { name, title, factoryUrl, revision, edits: editable.edits ?? [], recordedEdits: editable.recordedEdits ?? true, spans: spansOf(take.beats), film, takes: await listTakes(out), presets: Object.fromEntries(Object.entries(PRESETS).map(([id, preset]) => [id, preset.summary])), job: { ...job, current: job.revision === revision }, scrub: scrub.url, source };
+    return { name, title, factoryUrl, exportFolder, revision, edits: editable.edits ?? [], recordedEdits: editable.recordedEdits ?? true, spans: spansOf(take.beats), film, takes: await listTakes(out), presets: Object.fromEntries(Object.entries(PRESETS).map(([id, preset]) => [id, preset.summary])), job: { ...job, current: job.revision === revision }, scrub: scrub.url, source };
   };
   // Fail before announcing a link if there is no usable take.
   await readState();
@@ -133,7 +136,7 @@ export async function serveReview({ root, name, title = name.replaceAll('-', ' '
           const preset = data.preset ?? "1080p";
           if (!PRESETS[preset]) throw fail("Unknown export preset");
           await build();
-          job = { state: "running", revision: state.revision, preset, log: "" };
+          job = { state: "running", revision: state.revision, preset, filename: path.basename(exportFile(out, name, preset)), log: "" };
           const command = renderCommand ?? [process.execPath, path.join(root, "bin/demo.mjs"), "render", name, "--preset", preset];
           child = spawn(command[0], command.slice(1), { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
           const log = (data) => { job.log = (job.log + data).slice(-12_000); };
@@ -142,6 +145,42 @@ export async function serveReview({ root, name, title = name.replaceAll('-', ' '
           child.once("exit", (code) => { job.state = code === 0 ? "ready" : "failed"; busy = false; child = null; });
           json(res, 202, job);
         } catch (error) { busy = false; throw error; }
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/save-export") {
+        if (busy) throw fail("An export or save is already running", 409);
+        busy = true;
+        try {
+          const data = await body(req), state = await readState();
+          if (job.state !== "ready" || job.revision !== state.revision || data.revision !== state.revision) {
+            throw fail("Export the current edit first", 409);
+          }
+          const folder = typeof data.folder === "string" ? data.folder.trim().replace(/^~(?=\/)/, homedir()) : "";
+          let filename = typeof data.filename === "string" ? data.filename.trim() : "";
+          if (!path.isAbsolute(folder) || folder.includes("\0")) throw fail("Enter an absolute folder path or a path starting with ~/.");
+          if (!filename || filename === "." || filename === ".." || /[/\\\x00-\x1f]/.test(filename)) throw fail("Enter a filename without slashes or control characters.");
+          const extension = path.extname(renderedFile());
+          if (!path.extname(filename)) filename += extension;
+          if (path.extname(filename).toLowerCase() !== extension) throw fail(`Use the ${extension} extension for this export.`);
+          if (folder === exportFolder) await mkdir(folder, { recursive: true });
+          const targetFolder = await realpath(folder).catch((error) => {
+            if (error.code === "ENOENT") throw fail("That folder does not exist.");
+            throw error;
+          });
+          if (!(await stat(targetFolder)).isDirectory()) throw fail("Choose a folder.");
+          const target = path.join(targetFolder, filename);
+          const staging = await mkdtemp(path.join(targetFolder, ".demo-export-"));
+          try {
+            const pending = path.join(staging, "video");
+            await copyFile(renderedFile(), pending);
+            if ((await readState()).revision !== data.revision) throw fail("The edit changed. Export it again before saving.", 409);
+            await link(pending, target).catch((error) => {
+              if (error.code === "EEXIST") throw fail("A file with that name already exists. Choose another name.", 409);
+              throw error;
+            });
+          } finally { await rm(staging, { recursive: true, force: true }); }
+          json(res, 200, { path: target });
+        } finally { busy = false; }
         return;
       }
       if (!["GET", "HEAD"].includes(req.method)) throw fail("Method not allowed", 405);
@@ -154,7 +193,7 @@ export async function serveReview({ root, name, title = name.replaceAll('-', ' '
       if (url.pathname === "/download") {
         const state = await readState();
         if (job.state !== "ready" || job.revision !== state.revision) throw fail("Export the current edit first", 409);
-        const file = exportFile(out, name, job.preset ?? "1080p");
+        const file = renderedFile();
         res.setHeader("Content-Disposition", `attachment; filename="${path.basename(file)}"`);
         return await sendFile(req, res, file, out);
       }

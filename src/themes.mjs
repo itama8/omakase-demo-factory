@@ -12,7 +12,41 @@ import { existsSync, renameSync } from "node:fs";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-export const BASE_THEME = "retro-82";
+// DEMO_BASE_THEME: recolour takes recorded in another theme (e.g. bathypelagic, for an
+// app build without Retro 82), with maps built from the same references.
+export const BASE_THEME = process.env.DEMO_BASE_THEME ?? "retro-82";
+
+/** Canonical display metadata and studio accent palette for Omakase's 16 themes. */
+export const THEME_META = {
+  lumon: { label: "Lumon", accent: "#00d4ff", bg: "#07171d" },
+  "retro-82": { label: "Retro 82", accent: "#ff5e5b", bg: "#1a1423" },
+  daylight: { label: "Daylight", accent: "#2563eb", bg: "#f5f5f4" },
+  "osaka-jade": { label: "Osaka Jade", accent: "#34d399", bg: "#0b1f1a" },
+  "rose-pine-moon": { label: "Rosé Pine", accent: "#f472b6", bg: "#232136" },
+  "matte-black": { label: "Matte Black", accent: "#f59e0b", bg: "#0d0d0d" },
+  "indian-ocean": { label: "Indian Ocean", accent: "#38bdf8", bg: "#0c1b2a" },
+  "gruvbox-material": { label: "Gruvbox", accent: "#fb923c", bg: "#1d2021" },
+  "catppuccin-mocha": { label: "Catppuccin", accent: "#c084fc", bg: "#1e1e2e" },
+  everforest: { label: "Everforest", accent: "#a3e635", bg: "#1e2326" },
+  bathypelagic: { label: "Bathypelagic", accent: "#22d3ee", bg: "#05101c" },
+  kanagawa: { label: "Kanagawa", accent: "#facc15", bg: "#1f1f28" },
+  miasma: { label: "Miasma", accent: "#4ade80", bg: "#1a1c18" },
+  pelagic: { label: "Pelagic", accent: "#60a5fa", bg: "#0c192c" },
+  "sf-graphite": { label: "SF Graphite", accent: "#e2e8f0", bg: "#1c1c1e" },
+  "quiet-precision": { label: "Quiet Precision", accent: "#fb7185", bg: "#f8fafc" },
+};
+
+export const THEME_ORDER = Object.keys(THEME_META);
+
+export function themeMeta(slug) {
+  const known = THEME_META[slug];
+  if (known) return { slug, ...known };
+  const label = String(slug)
+    .split("-")
+    .map((w) => (w === "sf" ? "SF" : w ? w[0].toUpperCase() + w.slice(1) : ""))
+    .join(" ");
+  return { slug, label, accent: "#7dd3fc", bg: "#0b0f14" };
+}
 const N = 33;
 /** An image's pixels as RGB bytes, read through ffmpeg so no image library is needed. */
 function pixels(file) {
@@ -79,6 +113,19 @@ export function finishLut(sums, counts) {
   return out;
 }
 
+/**
+ * Sushi's PDF highlights are the same purple in every theme (fill #b89aff,
+ * dashed stroke #7751b8, over white paper), but the references hold no purple,
+ * so a map would pull it towards grey. Keep purple cells as they are.
+ */
+export function keepSushiPurple(lut) {
+  for (let cell = 0; cell < N ** 3; cell++) {
+    const r = (cell % N) / (N - 1), g = (Math.floor(cell / N) % N) / (N - 1), b = Math.floor(cell / (N * N)) / (N - 1);
+    if (b - g > 0.12 && r - g > 0.04 && b >= r) { lut[cell * 3] = r; lut[cell * 3 + 1] = g; lut[cell * 3 + 2] = b; }
+  }
+  return lut;
+}
+
 const cube = (lut) => {
   const lines = [`LUT_3D_SIZE ${N}`];
   for (let cell = 0; cell < N ** 3; cell++) lines.push(`${lut[cell * 3].toFixed(5)} ${lut[cell * 3 + 1].toFixed(5)} ${lut[cell * 3 + 2].toFixed(5)}`);
@@ -109,7 +156,7 @@ export async function buildLuts(refs, luts, theme) {
   }
   await mkdir(luts, { recursive: true });
   await writeFile(path.join(luts, `${theme}-app.cube`), cube(finishLut(appSums, appCounts)));
-  await writeFile(path.join(luts, `${theme}-pdf.cube`), cube(finishLut(pdfSums, pdfCounts)));
+  await writeFile(path.join(luts, `${theme}-pdf.cube`), cube(keepSushiPurple(finishLut(pdfSums, pdfCounts))));
 }
 
 /** Build any map that is missing or older than its references. Returns the themes available. */
@@ -136,10 +183,10 @@ export async function ensureLuts(refs, luts, only, log = console.log) {
  * Where the PDF pane was open in a take, as [{ from, to, box }] in take
  * time. A pane stays open until a later pane beat closes it or the take ends.
  */
-export function pdfPanes(take) {
+export function pdfPanes(take, kind = "pdf") {
   const panes = [];
   for (const beat of take.beats) {
-    if (beat.type !== "pane" || beat.kind !== "pdf") continue;
+    if (beat.type !== "pane" || beat.kind !== kind) continue;
     if (panes.at(-1) && panes.at(-1).to === null) panes.at(-1).to = beat.t;
     if (beat.box) panes.push({ from: beat.t, to: null, box: beat.box });
   }
@@ -149,17 +196,18 @@ export function pdfPanes(take) {
 /** The ffmpeg filter that recolours a take of `size` pixels into `theme`. */
 export function recolourFilter(theme, take, size, luts) {
   const app = path.join(luts, `${theme}-app.cube`).replace(/[\\':]/g, "\\$&");
-  const panes = pdfPanes(take);
+  const pdf = path.join(luts, `${theme}-pdf.cube`).replace(/[\\':]/g, "\\$&");
+  // PDF panes get the PDF map; CAD panes keep CADKit's own dark theme in every app theme, so they are not recoloured.
+  const panes = [...pdfPanes(take, "pdf").map((pane) => ({ ...pane, map: pdf })), ...pdfPanes(take, "cad").map((pane) => ({ ...pane, map: null }))];
   const input = size.scale ? `[0:v]scale=${size.width}:${size.height}:flags=lanczos[in];[in]` : "[0:v]";
   if (!panes.length) return `${input}lut3d=file='${app}'[v]`;
-  const pdf = path.join(luts, `${theme}-pdf.cube`).replace(/[\\':]/g, "\\$&");
   const even = (n) => 2 * Math.round(n / 2);
-  // One region per opening of the pane; each is cut from the source, mapped, and laid back over its own stretch.
+  // One region per opening of a pane; each is cut from the source, mapped (or not), and laid back over its own stretch.
   const chains = [`${input}split=${panes.length + 1}[s0]${panes.map((_, i) => `[s${i + 1}]`).join("")}`, `[s0]lut3d=file='${app}'[a0]`];
   panes.forEach((pane, i) => {
     const x = even(pane.box.x * size.width), y = even(pane.box.y * size.height);
     const w = Math.min(size.width - x, even(pane.box.w * size.width)), h = Math.min(size.height - y, even(pane.box.h * size.height));
-    chains.push(`[s${i + 1}]crop=${w}:${h}:${x}:${y},lut3d=file='${pdf}'[p${i}]`);
+    chains.push(`[s${i + 1}]crop=${w}:${h}:${x}:${y}${pane.map ? `,lut3d=file='${pane.map}'` : ""}[p${i}]`);
     chains.push(`[a${i}][p${i}]overlay=${x}:${y}:enable='between(t,${pane.from.toFixed(3)},${pane.to.toFixed(3)})'[${i === panes.length - 1 ? "v" : `a${i + 1}`}]`);
   });
   return chains.join(";");
